@@ -1,0 +1,20 @@
+{
+  "name": "daqmx-mcp-local",
+  "interface": {
+    "displayName": "daqmx-mcp Local Development"
+  },
+  "plugins": [
+    {
+      "name": "daqmx-mcp",
+      "source": {
+        "source": "local",
+        "path": "./plugins/daqmx-mcp"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

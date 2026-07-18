@@ -1,0 +1,23 @@
+{
+  "name": "daqmx-mcp",
+  "version": "0.1.0",
+  "description": "Safety-bounded workflows for an independent community NI-DAQmx MCP server",
+  "author": {
+    "name": "daqmx-mcp community"
+  },
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "daqmx-mcp (Community)",
+    "shortDescription": "Bounded NI-DAQmx input workflows",
+    "longDescription": "Independent community plugin for discovering allowed DAQ hardware, reviewing finite acquisitions, recording bounded data, and diagnosing errors. Not affiliated with or supported by National Instruments.",
+    "developerName": "daqmx-mcp community",
+    "category": "Developer Tools",
+    "capabilities": ["Read", "Local MCP"],
+    "defaultPrompt": [
+      "Show the mock backend status and allowed devices.",
+      "Review a finite analog acquisition before running it.",
+      "Explain a DAQmx error without changing hardware state."
+    ]
+  },
+  "mcpServers": "./.mcp.json"
+}

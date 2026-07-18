@@ -1,0 +1,19 @@
+{
+  "backend": "mock",
+  "allowed_devices": ["MockDev1"],
+  "allowed_channels": [
+    "MockDev1/ai0",
+    "MockDev1/ai1",
+    "MockDev1/port0/line0",
+    "MockDev1/port0/line1"
+  ],
+  "maximum_sample_rate_hz": 10000.0,
+  "maximum_finite_samples": 100000,
+  "maximum_acquisition_duration_seconds": 30.0,
+  "maximum_channels_per_request": 4,
+  "maximum_mcp_response_samples": 20,
+  "recording_directory": "recordings",
+  "allowed_recording_formats": ["tdms", "csv"],
+  "audit_log_location": "logs/daqmx-mcp-audit.jsonl",
+  "audit_log_verbosity": "normal"
+}

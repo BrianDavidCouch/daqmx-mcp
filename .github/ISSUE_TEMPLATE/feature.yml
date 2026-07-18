@@ -1,0 +1,15 @@
+name: Feature request
+description: Propose a bounded input-side improvement
+body:
+  - type: textarea
+    attributes: {label: Use case and safety boundary}
+    validations: {required: true}
+  - type: textarea
+    attributes: {label: Proposed behavior and alternatives}
+    validations: {required: true}
+  - type: checkboxes
+    attributes:
+      label: Scope confirmation
+      options:
+        - label: This does not request output, reset, calibration changes, arbitrary writes, or unbounded acquisition.
+          required: true

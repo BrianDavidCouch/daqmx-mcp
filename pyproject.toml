@@ -1,0 +1,62 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "daqmx-mcp"
+version = "0.1.0"
+description = "Independent community MCP server for safety-bounded NI-DAQmx input acquisition"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+authors = [{ name = "daqmx-mcp community" }]
+keywords = ["mcp", "daqmx", "data-acquisition", "instrumentation"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "License :: OSI Approved :: Apache Software License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Scientific/Engineering :: Interface Engine/Protocol Translator",
+]
+dependencies = [
+  "mcp>=1.28,<2",
+  "pydantic>=2.10,<3",
+  "nptdms>=1.10,<2",
+]
+
+[project.optional-dependencies]
+local = ["nidaqmx>=1.5,<2"]
+dev = [
+  "build>=1.2",
+  "mypy>=1.15",
+  "pip-audit>=2.8",
+  "pytest>=8.3",
+  "pytest-cov>=6",
+  "ruff>=0.11",
+]
+
+[project.scripts]
+daqmx-mcp = "daqmx_mcp.server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/daqmx_mcp"]
+
+[tool.pytest.ini_options]
+addopts = "-ra --strict-markers --strict-config"
+testpaths = ["tests"]
+markers = ["hardware: requires NI-DAQmx with an allowed simulated or physical input device"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "SIM"]
+ignore = ["F403", "F405", "S101"]
+
+[tool.mypy]
+python_version = "3.10"
+packages = ["daqmx_mcp"]
+strict = true
+warn_unused_ignores = true
+plugins = ["pydantic.mypy"]

@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "daqmx-mcp": {
+      "command": "daqmx-mcp",
+      "args": [],
+      "env": {
+        "DAQMX_MCP_BACKEND": "mock"
+      }
+    }
+  }
+}
