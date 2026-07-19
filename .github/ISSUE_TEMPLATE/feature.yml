@@ -1,5 +1,5 @@
 name: Feature request
-description: Propose a bounded input-side improvement
+description: Propose a bounded input/output or safety improvement
 body:
   - type: textarea
     attributes: {label: Use case and safety boundary}
@@ -11,5 +11,5 @@ body:
     attributes:
       label: Scope confirmation
       options:
-        - label: This does not request output, reset, calibration changes, arbitrary writes, or unbounded acquisition.
+        - label: This does not request continuous I/O, unrestricted writes, reset, calibration changes, limit bypasses, or arbitrary code execution.
           required: true

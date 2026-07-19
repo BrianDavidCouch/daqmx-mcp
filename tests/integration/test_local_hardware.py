@@ -10,7 +10,15 @@ from nptdms import TdmsFile
 
 from daqmx_mcp.backends import LocalDaqmxBackend
 from daqmx_mcp.config import ServerConfig
-from daqmx_mcp.models.domain import AnalogAcquisitionRequest, DigitalReadRequest, TerminalConfiguration
+from daqmx_mcp.models.domain import (
+    AnalogAcquisitionRequest,
+    AnalogStaticOutputRequest,
+    AnalogWaveformChannel,
+    AnalogWaveformOutputRequest,
+    DigitalOutputRequest,
+    DigitalReadRequest,
+    TerminalConfiguration,
+)
 from daqmx_mcp.server import create_server
 
 
@@ -19,6 +27,8 @@ class LocalTestTarget:
     device: str
     ai_channel: str
     di_line: str
+    ao_channel: str
+    do_line: str
     minimum_voltage: float
     maximum_voltage: float
     trigger_source: str | None
@@ -38,6 +48,8 @@ def local_target() -> LocalTestTarget:
         "device": os.getenv("DAQMX_MCP_TEST_DEVICE"),
         "ai_channel": os.getenv("DAQMX_MCP_TEST_AI_CHANNEL"),
         "di_line": os.getenv("DAQMX_MCP_TEST_DI_LINE"),
+        "ao_channel": os.getenv("DAQMX_MCP_TEST_AO_CHANNEL"),
+        "do_line": os.getenv("DAQMX_MCP_TEST_DO_LINE"),
         "minimum_voltage": os.getenv("DAQMX_MCP_TEST_MIN_VOLTAGE"),
         "maximum_voltage": os.getenv("DAQMX_MCP_TEST_MAX_VOLTAGE"),
     }
@@ -49,6 +61,8 @@ def local_target() -> LocalTestTarget:
         device=str(required["device"]),
         ai_channel=str(required["ai_channel"]),
         di_line=str(required["di_line"]),
+        ao_channel=str(required["ao_channel"]),
+        do_line=str(required["do_line"]),
         minimum_voltage=float(str(required["minimum_voltage"])),
         maximum_voltage=float(str(required["maximum_voltage"])),
         trigger_source=os.getenv("DAQMX_MCP_TEST_TRIGGER_SOURCE"),
@@ -68,6 +82,8 @@ def _config(target: LocalTestTarget, output: Path) -> ServerConfig:
         backend="local",
         allowed_devices=[target.device],
         allowed_channels=[target.ai_channel, target.di_line],
+        output_enabled=True,
+        allowed_output_channels=[target.ao_channel, target.do_line],
         maximum_sample_rate_hz=10_000,
         maximum_finite_samples=10_000,
         maximum_acquisition_duration_seconds=5,
@@ -106,6 +122,13 @@ def test_local_driver_discovers_the_explicit_simulated_device(
     details = local_backend.get_device_details(local_target.device)
     assert details.analog_input_channels > 0
     assert details.digital_input_lines > 0
+    assert details.analog_output_channels > 0
+    assert details.digital_output_lines > 0
+    assert details.max_analog_output_rate_hz and details.max_analog_output_rate_hz > 0
+    assert any(
+        item.minimum_voltage <= -1 and item.maximum_voltage >= 1
+        for item in details.supported_analog_output_voltage_ranges
+    )
     assert any(
         item.minimum_voltage == local_target.minimum_voltage and item.maximum_voltage == local_target.maximum_voltage
         for item in details.supported_analog_voltage_ranges
@@ -113,6 +136,8 @@ def test_local_driver_discovers_the_explicit_simulated_device(
     channels = {channel.name for channel in local_backend.list_physical_channels(local_target.device)}
     assert local_target.ai_channel in channels
     assert local_target.di_line in channels
+    assert local_target.ao_channel in channels
+    assert local_target.do_line in channels
     ai_channel = next(
         channel
         for channel in local_backend.list_physical_channels(local_target.device)
@@ -134,6 +159,45 @@ def test_direct_local_transactions_and_self_test(
     digital = local_backend.read_digital(DigitalReadRequest(device=local_target.device, lines=[local_target.di_line]))
     assert set(digital) == {local_target.di_line}
     assert isinstance(digital[local_target.di_line], bool)
+
+    static_output = local_backend.write_analog_static(
+        AnalogStaticOutputRequest(
+            device=local_target.device,
+            values={local_target.ao_channel: 0.5},
+            hold_seconds=0.01,
+            confirm_output=True,
+        ),
+        0.0,
+    )
+    assert static_output.safe_state_restored is True
+
+    waveform_request = AnalogWaveformOutputRequest(
+        device=local_target.device,
+        waveforms=[AnalogWaveformChannel(channel=local_target.ao_channel, amplitude_voltage=1.0, frequency_hz=5.0)],
+        sample_rate_hz=100.0,
+        sample_count=20,
+        duration_seconds=0.2,
+        confirm_output=True,
+    )
+    waveform_values = {
+        local_target.ao_channel: [float(index % 2) * 0.5 for index in range(int(waveform_request.sample_count or 0))]
+    }
+    waveform_output = local_backend.generate_analog(waveform_request, waveform_values, 0.0)
+    assert waveform_output.safe_state_restored is True
+
+    digital_output = local_backend.write_digital(
+        DigitalOutputRequest(
+            device=local_target.device,
+            states={local_target.do_line: True},
+            hold_seconds=0.01,
+            confirm_output=True,
+        ),
+        False,
+    )
+    assert digital_output.safe_state_restored is True
+
+    retry = local_backend.acquire_analog(_analog_request(local_target))
+    assert retry.sample_count_per_channel == 10
 
 
 @pytest.mark.hardware
@@ -176,6 +240,32 @@ async def test_every_mcp_tool_against_local_simulated_device(tmp_path: Path, loc
         "acquire_analog_voltage": common,
         "read_digital_inputs": {"device": local_target.device, "lines": [local_target.di_line]},
         "record_analog_voltage": {**common, "filename": "capture-csv", "format": "csv"},
+        "set_analog_outputs": {
+            "device": local_target.device,
+            "values": {local_target.ao_channel: 0.5},
+            "hold_seconds": 0.01,
+            "confirm_output": True,
+        },
+        "generate_analog_output": {
+            "device": local_target.device,
+            "waveforms": [
+                {
+                    "channel": local_target.ao_channel,
+                    "shape": "sine",
+                    "amplitude_voltage": 1.0,
+                    "frequency_hz": 5.0,
+                }
+            ],
+            "sample_rate_hz": 100.0,
+            "sample_count": 20,
+            "confirm_output": True,
+        },
+        "set_digital_outputs": {
+            "device": local_target.device,
+            "states": {local_target.do_line: True},
+            "hold_seconds": 0.01,
+            "confirm_output": True,
+        },
         "explain_daqmx_error": {"code": -200284, "message": "samples have not yet been acquired"},
     }
 
@@ -200,6 +290,9 @@ async def test_every_mcp_tool_against_local_simulated_device(tmp_path: Path, loc
     assert len(acquisition["preview"][local_target.ai_channel]) == 4
     assert acquisition["preview_truncated"] is True
 
+    for output_tool in ("set_analog_outputs", "generate_analog_output", "set_digital_outputs"):
+        assert results[output_tool]["safe_state_restored"] is True
+
     csv_path = Path(results["record_analog_voltage"]["path"])
     assert csv_path.is_file()
     assert csv_path.read_text(encoding="utf-8").startswith("sample_index,time_seconds")
@@ -222,6 +315,44 @@ async def test_local_mcp_rejects_unsafe_requests_before_driver_calls(
 ) -> None:
     server = create_server(_config(local_target, tmp_path))
     unsafe_calls = [
+        (
+            "set_analog_outputs",
+            {
+                "device": local_target.device,
+                "values": {local_target.ao_channel: 0.5},
+                "hold_seconds": 0.01,
+                "confirm_output": False,
+            },
+            "OUTPUT_CONFIRMATION_REQUIRED",
+        ),
+        (
+            "set_analog_outputs",
+            {
+                "device": local_target.device,
+                "values": {local_target.ao_channel: 5.1},
+                "hold_seconds": 0.01,
+                "confirm_output": True,
+            },
+            "OUTPUT_VOLTAGE_LIMIT",
+        ),
+        (
+            "generate_analog_output",
+            {
+                "device": local_target.device,
+                "waveforms": [
+                    {
+                        "channel": local_target.ao_channel,
+                        "shape": "sine",
+                        "amplitude_voltage": 1.0,
+                        "frequency_hz": 20.0,
+                    }
+                ],
+                "sample_rate_hz": 100.0,
+                "sample_count": 20,
+                "confirm_output": True,
+            },
+            "WAVEFORM_RESOLUTION_LIMIT",
+        ),
         (
             "acquire_analog_voltage",
             {

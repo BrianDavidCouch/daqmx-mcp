@@ -1,6 +1,6 @@
 # Codex MCP and plugin setup
 
-The independent community plugin is at `codex-plugin/daqmx-mcp`. It contains local STDIO MCP configuration, six workflow skills, and prompt examples. Its default MCP command starts installed `daqmx-mcp` in mock mode.
+The independent community plugin is at `codex-plugin/daqmx-mcp`. It contains local STDIO MCP configuration, seven workflow skills, and prompt examples. Its default MCP command starts installed `daqmx-mcp` in mock mode with output disabled.
 
 For direct MCP setup after installing the Python package:
 
@@ -8,6 +8,8 @@ For direct MCP setup after installing the Python package:
 codex mcp add daqmx-mcp --env DAQMX_MCP_CONFIG=/absolute/path/to/your-config.json -- daqmx-mcp
 codex mcp list
 ```
+
+Do not enable physical outputs in the plugin's bundled configuration. Point `DAQMX_MCP_CONFIG` to a separately reviewed operator-controlled file with `output_enabled`, exact output allowlists, limits, and safe states. The output skill requires review and confirmation but cannot replace server policy or hardware interlocks.
 
 In the ChatGPT desktop app, open **Settings → MCP servers → Add server**, choose STDIO, enter the installed `daqmx-mcp` command and environment, save, and restart. In the IDE extension, use its gear menu, **MCP servers → Add server**, then restart the extension. These local Codex surfaces share MCP configuration. ChatGPT web does not read local Codex configuration.
 

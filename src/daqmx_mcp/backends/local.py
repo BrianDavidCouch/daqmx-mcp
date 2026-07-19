@@ -3,12 +3,13 @@ from __future__ import annotations
 import importlib
 import math
 import sys
+import time
 from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError, version
 from types import ModuleType
 from typing import Any
 
-from daqmx_mcp.errors import safety_error
+from daqmx_mcp.errors import output_cleanup_error, safety_error
 from daqmx_mcp.models.domain import *  # noqa: F403
 
 _DRIVER_TERMINAL_NAMES = {
@@ -79,12 +80,20 @@ class LocalDaqmxBackend:
         return self._system().devices[name]
 
     @staticmethod
-    def _voltage_ranges(device: Any) -> list[AnalogVoltageRange]:
-        raw = [float(value) for value in device.ai_voltage_rngs]
+    def _paired_voltage_ranges(raw_values: Any) -> list[AnalogVoltageRange]:
+        raw = [float(value) for value in raw_values]
         return [
             AnalogVoltageRange(minimum_voltage=raw[index], maximum_voltage=raw[index + 1])
             for index in range(0, len(raw) - 1, 2)
         ]
+
+    @classmethod
+    def _voltage_ranges(cls, device: Any) -> list[AnalogVoltageRange]:
+        return cls._paired_voltage_ranges(device.ai_voltage_rngs)
+
+    @classmethod
+    def _output_voltage_ranges(cls, device: Any) -> list[AnalogVoltageRange]:
+        return cls._paired_voltage_ranges(device.ao_voltage_rngs)
 
     def get_device_details(self, device: str) -> DeviceDetails:
         d = self._device(device)
@@ -96,9 +105,13 @@ class LocalDaqmxBackend:
             is_simulated=bool(d.is_simulated),
             analog_input_channels=len(d.ai_physical_chans.channel_names),
             digital_input_lines=len(d.di_lines.channel_names),
+            analog_output_channels=len(d.ao_physical_chans.channel_names),
+            digital_output_lines=len(d.do_lines.channel_names),
             max_single_channel_rate_hz=float(d.ai_max_single_chan_rate),
             max_multi_channel_rate_hz=float(d.ai_max_multi_chan_rate),
+            max_analog_output_rate_hz=float(d.ao_max_rate),
             supported_analog_voltage_ranges=self._voltage_ranges(d),
+            supported_analog_output_voltage_ranges=self._output_voltage_ranges(d),
             terminals=list(d.terminals),
         )
 
@@ -122,6 +135,12 @@ class LocalDaqmxBackend:
                 )
             )
         result.extend(PhysicalChannel(name=n, channel_type=ChannelType.DIGITAL_INPUT) for n in d.di_lines.channel_names)
+        result.extend(
+            PhysicalChannel(name=n, channel_type=ChannelType.ANALOG_OUTPUT) for n in d.ao_physical_chans.channel_names
+        )
+        result.extend(
+            PhysicalChannel(name=n, channel_type=ChannelType.DIGITAL_OUTPUT) for n in d.do_lines.channel_names
+        )
         return result
 
     def self_test_device(self, device: str) -> str:
@@ -271,3 +290,217 @@ class LocalDaqmxBackend:
                 cleanup_error = self._close_task(task)
                 if cleanup_error is not None and not active_error:
                     raise cleanup_error
+
+    def _analog_output_range(
+        self, device_name: str, channels: list[str], values: list[float], safe_state_voltage: float
+    ) -> AnalogVoltageRange:
+        device = self._device(device_name)
+        available = set(device.ao_physical_chans.channel_names)
+        missing = [channel for channel in channels if channel not in available]
+        if missing:
+            raise safety_error(
+                "ANALOG_OUTPUT_CHANNEL_UNAVAILABLE",
+                "analog output channel is not present on the selected device",
+                channels=missing,
+            )
+        low = min([*values, safe_state_voltage])
+        high = max([*values, safe_state_voltage])
+        candidates = [
+            item
+            for item in self._output_voltage_ranges(device)
+            if item.minimum_voltage <= low and item.maximum_voltage >= high
+        ]
+        if not candidates:
+            raise safety_error(
+                "ANALOG_OUTPUT_RANGE_UNSUPPORTED",
+                "commanded values and safe state do not fit a range reported by the selected device",
+                minimum=low,
+                maximum=high,
+            )
+        return min(candidates, key=lambda item: item.maximum_voltage - item.minimum_voltage)
+
+    def _validate_output_rate(self, device_name: str, sample_rate_hz: float) -> None:
+        maximum = float(self._device(device_name).ao_max_rate)
+        if sample_rate_hz > maximum:
+            raise safety_error(
+                "DEVICE_OUTPUT_SAMPLE_RATE_LIMIT",
+                "output sample rate exceeds the selected device's NI-DAQmx-reported limit",
+                requested=sample_rate_hz,
+                maximum=maximum,
+            )
+
+    def _validate_digital_output_capabilities(self, request: DigitalOutputRequest) -> None:
+        available = set(self._device(request.device).do_lines.channel_names)
+        missing = [line for line in request.states if line not in available]
+        if missing:
+            raise safety_error(
+                "DIGITAL_OUTPUT_LINE_UNAVAILABLE",
+                "digital output line is not present on the selected device",
+                lines=missing,
+            )
+
+    @staticmethod
+    def _single_or_multiple(values: list[Any]) -> Any:
+        return values[0] if len(values) == 1 else values
+
+    def _restore_analog_outputs(self, device: str, channels: list[str], safe_state_voltage: float) -> Exception | None:
+        n = self._require()
+        task = None
+        error: Exception | None = None
+        try:
+            selected_range = self._analog_output_range(device, channels, [], safe_state_voltage)
+            task = n.Task()
+            for channel in channels:
+                task.ao_channels.add_ao_voltage_chan(
+                    channel,
+                    min_val=selected_range.minimum_voltage,
+                    max_val=selected_range.maximum_voltage,
+                    units=n.constants.VoltageUnits.VOLTS,
+                )
+            safe_values = self._single_or_multiple([safe_state_voltage] * len(channels))
+            task.write(safe_values, auto_start=True, timeout=5.0)
+        except Exception as exc:
+            error = exc
+        finally:
+            if task is not None:
+                close_error = self._close_task(task)
+                if error is None:
+                    error = close_error
+        return error
+
+    def write_analog_static(self, request: AnalogStaticOutputRequest, safe_state_voltage: float) -> OutputExecutionData:
+        n = self._require()
+        channels = list(request.values)
+        selected_range = self._analog_output_range(
+            request.device, channels, [float(value) for value in request.values.values()], safe_state_voltage
+        )
+        task = None
+        primary: BaseException | None = None
+        cleanup: Exception | None = None
+        started = datetime.now(timezone.utc)
+        try:
+            task = n.Task()
+            for channel in channels:
+                task.ao_channels.add_ao_voltage_chan(
+                    channel,
+                    min_val=selected_range.minimum_voltage,
+                    max_val=selected_range.maximum_voltage,
+                    units=n.constants.VoltageUnits.VOLTS,
+                )
+            task.write(self._single_or_multiple(list(request.values.values())), auto_start=True, timeout=5.0)
+            time.sleep(request.hold_seconds)
+        except BaseException as exc:
+            primary = exc
+        finally:
+            if task is not None:
+                try:
+                    safe_values = self._single_or_multiple([safe_state_voltage] * len(channels))
+                    task.write(safe_values, auto_start=True, timeout=5.0)
+                except Exception as exc:
+                    cleanup = exc
+                close_error = self._close_task(task)
+                if cleanup is None:
+                    cleanup = close_error
+        if cleanup is not None:
+            raise output_cleanup_error(cleanup, primary)
+        if primary is not None:
+            raise primary
+        return OutputExecutionData(
+            device=request.device,
+            operation=OutputOperation.ANALOG_STATIC,
+            channels=channels,
+            started_at=started,
+            completed_at=datetime.now(timezone.utc),
+            safe_state_restored=True,
+        )
+
+    def generate_analog(
+        self, request: AnalogWaveformOutputRequest, values: dict[str, list[float]], safe_state_voltage: float
+    ) -> OutputExecutionData:
+        n = self._require()
+        channels = list(values)
+        flattened = [value for samples in values.values() for value in samples]
+        selected_range = self._analog_output_range(request.device, channels, flattened, safe_state_voltage)
+        self._validate_output_rate(request.device, request.sample_rate_hz)
+        task = None
+        primary: BaseException | None = None
+        cleanup: Exception | None = None
+        started = datetime.now(timezone.utc)
+        try:
+            task = n.Task()
+            for channel in channels:
+                task.ao_channels.add_ao_voltage_chan(
+                    channel,
+                    min_val=selected_range.minimum_voltage,
+                    max_val=selected_range.maximum_voltage,
+                    units=n.constants.VoltageUnits.VOLTS,
+                )
+            task.timing.cfg_samp_clk_timing(
+                request.sample_rate_hz,
+                sample_mode=n.constants.AcquisitionType.FINITE,
+                samps_per_chan=int(request.sample_count or 0),
+            )
+            task.out_stream.regen_mode = n.constants.RegenerationMode.DONT_ALLOW_REGENERATION
+            payload: Any = values[channels[0]] if len(channels) == 1 else [values[channel] for channel in channels]
+            task.write(payload, auto_start=False, timeout=5.0)
+            task.start()
+            task.wait_until_done(timeout=float(request.duration_seconds or 0) + 5.0)
+        except BaseException as exc:
+            primary = exc
+        finally:
+            if task is not None:
+                cleanup = self._close_task(task)
+                restore_error = self._restore_analog_outputs(request.device, channels, safe_state_voltage)
+                if restore_error is not None:
+                    cleanup = restore_error
+        if cleanup is not None:
+            raise output_cleanup_error(cleanup, primary)
+        if primary is not None:
+            raise primary
+        return OutputExecutionData(
+            device=request.device,
+            operation=OutputOperation.ANALOG_WAVEFORM,
+            channels=channels,
+            started_at=started,
+            completed_at=datetime.now(timezone.utc),
+            safe_state_restored=True,
+        )
+
+    def write_digital(self, request: DigitalOutputRequest, safe_state: bool) -> OutputExecutionData:
+        n = self._require()
+        self._validate_digital_output_capabilities(request)
+        channels = list(request.states)
+        task = None
+        primary: BaseException | None = None
+        cleanup: Exception | None = None
+        started = datetime.now(timezone.utc)
+        try:
+            task = n.Task()
+            for channel in channels:
+                task.do_channels.add_do_chan(channel, line_grouping=n.constants.LineGrouping.CHAN_PER_LINE)
+            task.write(self._single_or_multiple(list(request.states.values())), auto_start=True, timeout=5.0)
+            time.sleep(request.hold_seconds)
+        except BaseException as exc:
+            primary = exc
+        finally:
+            if task is not None:
+                try:
+                    safe_values = self._single_or_multiple([safe_state] * len(channels))
+                    task.write(safe_values, auto_start=True, timeout=5.0)
+                except Exception as exc:
+                    cleanup = exc
+                close_error = self._close_task(task)
+                if cleanup is None:
+                    cleanup = close_error
+        if cleanup is not None:
+            raise output_cleanup_error(cleanup, primary)
+        if primary is not None:
+            raise primary
+        return OutputExecutionData(
+            device=request.device,
+            operation=OutputOperation.DIGITAL_STATIC,
+            channels=channels,
+            started_at=started,
+            completed_at=datetime.now(timezone.utc),
+            safe_state_restored=True,
+        )

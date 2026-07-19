@@ -5,7 +5,8 @@
 - Hardware-timed digital input
 - Synchronization, shared clocks, and tested trigger routing
 - Streaming through a bounded, authenticated non-MCP data channel
-- Carefully gated output functionality only after a separate safety design and review
+- Output triggers, arbitrary finite waveforms, and hardware interlock integration only after separate safety reviews
+- Carefully gated counter output and relay support only after device-specific testing and a new threat review
 - PXI, CompactDAQ, and CompactRIO compatibility testing
 - Direct NI-DAQmx TDMS logging for tested high-volume finite capture
 - LabVIEW integration

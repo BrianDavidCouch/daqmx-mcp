@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
+from pydantic import StrictBool, StrictFloat, StrictInt
 
 from daqmx_mcp.models.domain import *  # noqa: F403
 from daqmx_mcp.service import DaqmxService
@@ -10,6 +11,7 @@ from daqmx_mcp.service import DaqmxService
 def register_tools(mcp: FastMCP, service: DaqmxService) -> None:
     read_only = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
     records_file = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
+    drives_output = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False)
 
     @mcp.tool(annotations=read_only)
     def get_server_status() -> ServerStatus:
@@ -28,7 +30,7 @@ def register_tools(mcp: FastMCP, service: DaqmxService) -> None:
 
     @mcp.tool(annotations=read_only)
     def list_physical_channels(device: str, channel_type: ChannelType | None = None) -> ChannelListResult:
-        """List allowed analog-input and/or digital-input physical channels for one device."""
+        """List separately allowed analog/digital input and output physical channels for one device."""
         return service.list_channels(device, channel_type)
 
     @mcp.tool(annotations=read_only)
@@ -98,6 +100,53 @@ def register_tools(mcp: FastMCP, service: DaqmxService) -> None:
             trigger_edge=trigger_edge,
         )
         return service.record(request, filename, format)
+
+    @mcp.tool(annotations=drives_output)
+    def set_analog_outputs(
+        device: str,
+        values: dict[str, StrictFloat],
+        hold_seconds: StrictFloat,
+        confirm_output: StrictBool = False,
+    ) -> OutputResult:
+        """Drive explicit analog-output voltages for a bounded hold, then restore the configured safe voltage."""
+        return service.analog_static_output(
+            AnalogStaticOutputRequest(
+                device=device, values=values, hold_seconds=hold_seconds, confirm_output=confirm_output
+            )
+        )
+
+    @mcp.tool(annotations=drives_output)
+    def generate_analog_output(
+        device: str,
+        waveforms: list[AnalogWaveformChannel],
+        sample_rate_hz: StrictFloat,
+        sample_count: StrictInt | None = None,
+        duration_seconds: StrictFloat | None = None,
+        confirm_output: StrictBool = False,
+    ) -> OutputResult:
+        """Generate finite sine, square, or triangle voltages, disable regeneration, then restore safe voltage."""
+        return service.analog_waveform_output(
+            AnalogWaveformOutputRequest(
+                device=device,
+                waveforms=waveforms,
+                sample_rate_hz=sample_rate_hz,
+                sample_count=sample_count,
+                duration_seconds=duration_seconds,
+                confirm_output=confirm_output,
+            )
+        )
+
+    @mcp.tool(annotations=drives_output)
+    def set_digital_outputs(
+        device: str,
+        states: dict[str, StrictBool],
+        hold_seconds: StrictFloat,
+        confirm_output: StrictBool = False,
+    ) -> OutputResult:
+        """Drive explicit digital lines for a bounded hold, then restore the configured safe state."""
+        return service.digital_output(
+            DigitalOutputRequest(device=device, states=states, hold_seconds=hold_seconds, confirm_output=confirm_output)
+        )
 
     @mcp.tool(annotations=read_only)
     def explain_daqmx_error(message: str, code: int | None = None) -> ErrorExplanation:

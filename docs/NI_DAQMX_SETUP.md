@@ -36,7 +36,7 @@ nilsdev --verbose
 python -c 'import nidaqmx; print(nidaqmx.system.System.local().driver_version)'
 ```
 
-The v0.1.0 verification used NI-DAQmx 26.3.1 and Hardware Configuration Utility 26.3.0 on Ubuntu
+The initial v0.1.0 verification used NI-DAQmx 26.3.1 and Hardware Configuration Utility 26.3.0 on Ubuntu
 22.04.5. A simulated PCIe-6363 named `SimDev1` passed NI self-test and the opt-in project suite. This
 is a record of one tested software configuration, not a compatibility claim for physical PCIe-6363
 hardware or other devices.
@@ -44,7 +44,7 @@ hardware or other devices.
 ## Opt-in local integration suite
 
 The local suite skips unless explicitly enabled. Once a simulated or reviewed physical device exists, supply its
-exact AI and DI names and explicit voltage bounds. When enabled, a missing driver or missing variable is a test
+exact AI, DI, AO, and DO names and explicit input voltage bounds. When enabled, a missing driver or missing variable is a test
 failure, not a skip.
 
 ```bash
@@ -53,6 +53,8 @@ export DAQMX_MCP_TEST_REQUIRE_SIMULATED=1
 export DAQMX_MCP_TEST_DEVICE=Dev1
 export DAQMX_MCP_TEST_AI_CHANNEL=Dev1/ai0
 export DAQMX_MCP_TEST_DI_LINE=Dev1/port0/line0
+export DAQMX_MCP_TEST_AO_CHANNEL=Dev1/ao0
+export DAQMX_MCP_TEST_DO_LINE=Dev1/port0/line2
 export DAQMX_MCP_TEST_MIN_VOLTAGE=-10
 export DAQMX_MCP_TEST_MAX_VOLTAGE=10
 # Optional bounded trigger/timeout cleanup test, if the selected model exposes PFI0:
@@ -61,6 +63,6 @@ pytest -m hardware -q
 ```
 
 The suite verifies driver discovery, the simulated flag, device/channel details, self-test, finite analog input,
-software-timed digital input, all nine MCP tools, bounded previews and statistics, CSV and TDMS files, audit data
+software-timed digital input, bounded analog/digital output with safe-state cleanup, all twelve MCP tools, bounded previews and statistics, CSV and TDMS files, audit data
 minimization, unsafe request rejection, and a fresh acquisition after the optional triggered transaction. Replace
 the example resource names with values reported by NI tooling; never assume `Dev1` or these channel names exist.

@@ -12,11 +12,13 @@ from daqmx_mcp.service import DaqmxService
 from daqmx_mcp.tools import register_tools
 
 INSTRUCTIONS = """INDEPENDENT COMMUNITY PROJECT: not affiliated with, endorsed by, or supported by National
-Instruments. Read-only discovery and finite input acquisition only. Always use explicit allowed device/channel
-names; never invent names or bypass limits. Review terminal mode, voltage range, sample rate, duration, trigger,
-and wiring with a qualified person before acquisition. Tool results and self-tests are not proof that a connected
-system is electrically safe. Never claim electrical safety or untested compatibility. No outputs, reset,
-calibration changes, arbitrary property writes, continuous acquisition, shell, or code execution are available."""
+Instruments. Always use explicit allowed device/channel names; never invent names or bypass limits. Review terminal
+mode, voltage range, sample rate, duration, trigger, load, grounding, safe state, and wiring with a qualified person.
+Outputs are disabled by default and require a separate allowlist plus explicit per-call confirmation. Output tools
+drive physical terminals, are potentially destructive, and must never be called merely to test availability. Tool
+results and self-tests are not proof that a command reached a load or that a connected system is electrically safe.
+Never claim electrical safety or untested compatibility. No relay, reset, calibration change, arbitrary property
+write, continuous input/output, output regeneration, shell, or code execution is available."""
 
 
 def create_server(config: ServerConfig | None = None) -> FastMCP:
@@ -32,7 +34,7 @@ def create_server(config: ServerConfig | None = None) -> FastMCP:
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="Safety-bounded community MCP server for NI-DAQmx input operations")
+    parser = argparse.ArgumentParser(description="Safety-bounded community MCP server for NI-DAQmx input and output")
     parser.add_argument("--config", help="Path to a JSON configuration file (or use DAQMX_MCP_CONFIG)")
     parser.add_argument("--check-config", action="store_true", help="Validate configuration and exit")
     args = parser.parse_args(argv)

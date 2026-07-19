@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "daqmx-mcp"
-version = "0.1.0"
-description = "Independent community MCP server for safety-bounded NI-DAQmx input acquisition"
+version = "0.2.0"
+description = "Independent community MCP server for safety-bounded NI-DAQmx input and output"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "Apache-2.0"
@@ -44,7 +44,7 @@ packages = ["src/daqmx_mcp"]
 [tool.pytest.ini_options]
 addopts = "-ra --strict-markers --strict-config"
 testpaths = ["tests"]
-markers = ["hardware: requires NI-DAQmx with an allowed simulated or physical input device"]
+markers = ["hardware: requires NI-DAQmx with explicitly allowed simulated or physical I/O channels"]
 
 [tool.ruff]
 target-version = "py310"
