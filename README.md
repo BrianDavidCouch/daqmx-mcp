@@ -2,7 +2,7 @@
 
 > **Independent community project.** `daqmx-mcp` is not affiliated with, endorsed by, sponsored by, or supported by National Instruments. NI, NI-DAQmx, and related names are trademarks of National Instruments. This project includes no NI binaries, drivers, logos, or documentation. Users must obtain and license required NI software separately.
 
-`daqmx-mcp` is a safety-bounded MCP server and Codex plugin for discovering data-acquisition devices and performing finite analog-voltage and digital-input reads through NI's supported `nidaqmx` Python package. Version 0.1.0 intentionally has no output, relay, reset, calibration, arbitrary property-write, continuous acquisition, shell, or Python-execution capability.
+`daqmx-mcp` is a safety-bounded MCP server and Codex plugin for discovering data-acquisition devices, acquiring finite analog/digital inputs, and performing explicitly enabled bounded analog/digital output transactions through NI's supported `nidaqmx` Python package. Output is disabled by default and uses a separate fail-closed allowlist, per-call confirmation, finite limits, and configured safe-state restoration. Relay, counter output, reset, calibration, arbitrary property writes, continuous I/O, regeneration, shell, and Python execution remain unavailable.
 
 AI-generated hardware configurations require review by a qualified person. Tool results, including self-tests, are **not proof that a connected system is electrically safe**.
 
@@ -32,13 +32,16 @@ Do not copy the example absolute path literally. Codex desktop, CLI, and IDE ext
 - `get_server_status`, discovery, details, channel listing, self-test
 - finite multi-channel analog-voltage acquisition with optional PFI digital start trigger
 - one-shot software-timed digital input
+- bounded static analog output with automatic safe-voltage restoration
+- finite sine, square, and triangle analog output with regeneration disabled and safe-voltage restoration
+- bounded digital-line output with automatic safe-state restoration
 - bounded statistics and sample previews
 - new-file-only TDMS (preferred) and CSV recording inside one approved directory
 - deterministic cross-platform mock backend
 - lazy local backend that reports missing Python package/driver rather than breaking mock mode
 - exact device/channel allowlists, structured errors, metadata-only audit events, and `finally` cleanup
 
-No `stop_acquisition` tool is needed: every v0.1.0 acquisition is synchronous, finite, bounded, and owned by one tool transaction.
+No stop tool is needed: every acquisition and output is synchronous, finite, bounded, and owned by one tool transaction. Use `config.output-mock.example.json` to exercise output without physical hardware; `config.example.json` keeps it disabled.
 
 ## Documentation
 
@@ -46,6 +49,7 @@ No `stop_acquisition` tool is needed: every v0.1.0 acquisition is synchronous, f
 - [Safety and threat model](docs/SAFETY.md)
 - [Configuration](docs/CONFIGURATION.md)
 - [Tool reference](docs/TOOLS.md)
+- [Output safety and examples](docs/OUTPUTS.md)
 - [Windows, NI-DAQmx, and simulated devices](docs/NI_DAQMX_SETUP.md)
 - [Codex and plugin setup](docs/CODEX_SETUP.md)
 - [Examples and limitations](docs/EXAMPLES.md)

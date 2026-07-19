@@ -1,0 +1,4 @@
+interface:
+  display_name: "Safely Drive DAQ Outputs"
+  short_description: "Review bounded analog and digital outputs"
+  default_prompt: "Review and safely execute a bounded DAQ output operation."

@@ -6,3 +6,6 @@
 - Record a finite two-channel acquisition to a new TDMS basename inside the approved directory, then report only the path and summary.
 - Explain DAQmx error -200284 and identify trigger/clock checks without changing the request.
 - Show server limits and allowlists before suggesting a mock acquisition.
+- Review a bounded 5 Hz, 1 V amplitude sine output on an allowed mock AO channel without executing it.
+- After explicit approval, generate that finite mock waveform and verify the result reports safe-state restoration.
+- Review a bounded digital-line pulse, including the configured safe state, without assuming the load or wiring is safe.
